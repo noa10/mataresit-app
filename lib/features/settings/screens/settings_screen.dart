@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../../../app/router/app_router.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/profile_service.dart';
 import '../../../features/auth/providers/auth_provider.dart';
@@ -9,6 +10,7 @@ import '../../subscription/widgets/subscription_status_card.dart';
 import '../../profile/providers/profile_provider.dart';
 import '../../../core/providers/language_provider.dart';
 import '../../../shared/providers/currency_provider.dart';
+import '../../../shared/providers/notification_provider.dart';
 import '../../../shared/providers/theme_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -21,6 +23,7 @@ class SettingsScreen extends ConsumerWidget {
     final languageState = ref.watch(languageProvider);
     final currencyState = ref.watch(currencyProvider);
     final themeState = ref.watch(themeProvider);
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
 
     return Scaffold(
       body: ListView(
@@ -144,11 +147,18 @@ class SettingsScreen extends ConsumerWidget {
             ),
             _buildSettingsTile(
               context,
-              'Notifications',
+              'settings.notificationInbox.title'.tr(),
+              Icons.inbox_outlined,
+              () => context.push(AppRoutes.notifications),
+              subtitle: unreadCount > 0
+                  ? 'settings.notificationInbox.unread'.plural(unreadCount)
+                  : null,
+            ),
+            _buildSettingsTile(
+              context,
+              'settings.notificationInbox.preferences'.tr(),
               Icons.notifications_outlined,
-              () {
-                context.push('/settings/notifications');
-              },
+              () => context.push('/settings/notifications'),
             ),
           ]),
 

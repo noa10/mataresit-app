@@ -120,6 +120,14 @@
       "team": "Pasukan",
       "security": "Keselamatan"
     },
+    "notificationInbox": {
+      "title": "Peti masuk pemberitahuan",
+      "preferences": "Tetapan pemberitahuan",
+      "unread": {
+        "one": "{} pemberitahuan belum dibaca",
+        "other": "{} pemberitahuan belum dibaca"
+      }
+    },
     "general": {
       "title": "Tetapan Umum",
       "language": {

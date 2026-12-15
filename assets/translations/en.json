@@ -120,6 +120,14 @@
       "team": "Team",
       "security": "Security"
     },
+    "notificationInbox": {
+      "title": "Notifications inbox",
+      "preferences": "Notification settings",
+      "unread": {
+        "one": "{} unread notification",
+        "other": "{} unread notifications"
+      }
+    },
     "general": {
       "title": "General Settings",
       "language": {
