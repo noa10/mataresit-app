@@ -288,13 +288,6 @@ class ReceiptDetailScreen extends ConsumerWidget {
                           icon: const Icon(Icons.edit_outlined, size: 18),
                           label: const Text('Edit'),
                         ),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            // TODO: Implement share
-                          },
-                          icon: const Icon(Icons.ios_share, size: 18),
-                          label: const Text('Share'),
-                        ),
                         PopupMenuButton<String>(
                           tooltip: 'More actions',
                           onSelected: (value) {

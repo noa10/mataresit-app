@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../shared/models/category_model.dart';
+import '../../../shared/models/receipt_model.dart';
 import '../providers/receipts_provider.dart';
 import '../../categories/providers/categories_provider.dart';
 import '../services/export_service.dart';
@@ -18,6 +19,7 @@ class BulkActionsBar extends ConsumerStatefulWidget {
 class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
   String? selectedCategoryId;
   bool isExporting = false;
+  String? _activeExportAction;
 
   @override
   Widget build(BuildContext context) {
@@ -86,15 +88,13 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
 
           const SizedBox(height: 12),
 
-          // Action buttons row
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              // Export dropdown
-              Expanded(child: _buildExportDropdown()),
-
-              const SizedBox(width: 12),
-
-              // Delete button
+              _buildShareDropdown(),
+              _buildSaveToPhoneDropdown(),
               FilledButton.icon(
                 onPressed: !receiptsState.isPerformingBulkOperation
                     ? () => _showDeleteConfirmation(context, receiptsNotifier)
@@ -175,71 +175,88 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
     );
   }
 
-  Widget _buildExportDropdown() {
+  Widget _buildShareDropdown() {
+    final isActive = isExporting && _activeExportAction == 'share';
     return PopupMenuButton<String>(
-      onSelected: _handleExport,
+      onSelected: _handleShare,
       enabled: !isExporting,
       itemBuilder: (context) => [
-        const PopupMenuItem(
-          value: 'pdf',
-          child: Row(
-            children: [
-              Icon(Icons.picture_as_pdf, size: 18),
-              SizedBox(width: 8),
-              Text('Export as PDF'),
-            ],
-          ),
-        ),
-        const PopupMenuItem(
-          value: 'excel',
-          child: Row(
-            children: [
-              Icon(Icons.table_chart, size: 18),
-              SizedBox(width: 8),
-              Text('Export as Excel'),
-            ],
-          ),
-        ),
-        const PopupMenuItem(
-          value: 'csv',
-          child: Row(
-            children: [
-              Icon(Icons.text_snippet, size: 18),
-              SizedBox(width: 8),
-              Text('Export as CSV'),
-            ],
-          ),
-        ),
+        _buildFormatMenuItem('pdf', 'Share as PDF', Icons.picture_as_pdf),
+        _buildFormatMenuItem('excel', 'Share as Excel', Icons.table_chart),
+        _buildFormatMenuItem('csv', 'Share as CSV', Icons.text_snippet),
       ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          border: Border.all(color: Theme.of(context).colorScheme.outline),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isExporting) ...[
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              const SizedBox(width: 8),
-              const Text('Exporting...', style: TextStyle(fontSize: 14)),
-            ] else ...[
-              const Icon(Icons.download, size: 18),
-              const SizedBox(width: 8),
-              Text(
-                'Export (${ref.watch(receiptsProvider).selectedReceiptIds.length})',
-                style: const TextStyle(fontSize: 14),
-              ),
-            ],
-            const SizedBox(width: 4),
-            const Icon(Icons.arrow_drop_down, size: 18),
+      child: _buildDropdownTrigger(
+        icon: Icons.ios_share,
+        label: isActive ? 'Sharing...' : 'Share',
+        isLoading: isActive,
+      ),
+    );
+  }
+
+  Widget _buildSaveToPhoneDropdown() {
+    final isActive = isExporting && _activeExportAction == 'save';
+    return PopupMenuButton<String>(
+      onSelected: _handleSaveToPhone,
+      enabled: !isExporting,
+      itemBuilder: (context) => [
+        _buildFormatMenuItem('pdf', 'Save as PDF', Icons.picture_as_pdf),
+        _buildFormatMenuItem('excel', 'Save as Excel', Icons.table_chart),
+        _buildFormatMenuItem('csv', 'Save as CSV', Icons.text_snippet),
+      ],
+      child: _buildDropdownTrigger(
+        icon: Icons.download_outlined,
+        label: isActive ? 'Saving...' : 'Save to phone',
+        isLoading: isActive,
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _buildFormatMenuItem(
+    String format,
+    String label,
+    IconData icon,
+  ) {
+    return PopupMenuItem<String>(
+      value: format,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18),
+          const SizedBox(width: 8),
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDropdownTrigger({
+    required IconData icon,
+    required String label,
+    required bool isLoading,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isLoading) ...[
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ] else ...[
+            Icon(icon, size: 18),
           ],
-        ),
+          const SizedBox(width: 8),
+          Text(label, style: const TextStyle(fontSize: 14)),
+          const SizedBox(width: 4),
+          const Icon(Icons.arrow_drop_down, size: 18),
+        ],
       ),
     );
   }
@@ -287,46 +304,57 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
     }
   }
 
-  void _handleExport(String format) async {
+  void _handleShare(String format) async {
+    await _handleExport(format, saveToPhone: false);
+  }
+
+  void _handleSaveToPhone(String format) async {
+    await _handleExport(format, saveToPhone: true);
+  }
+
+  Future<void> _handleExport(String format, {required bool saveToPhone}) async {
     setState(() {
       isExporting = true;
+      _activeExportAction = saveToPhone ? 'save' : 'share';
     });
 
+    final receiptsState = ref.read(receiptsProvider);
+    final selectedReceipts = receiptsState.receipts
+        .where(
+          (receipt) => receiptsState.selectedReceiptIds.contains(receipt.id),
+        )
+        .toList();
+
     try {
-      final receiptsState = ref.read(receiptsProvider);
-      final selectedReceipts = receiptsState.receipts
-          .where(
-            (receipt) => receiptsState.selectedReceiptIds.contains(receipt.id),
-          )
-          .toList();
-
-      switch (format) {
-        case 'pdf':
-          await ExportService.exportToPDF(selectedReceipts);
-          break;
-        case 'excel':
-          await ExportService.exportToExcel(selectedReceipts);
-          break;
-        case 'csv':
-          await ExportService.exportToCSV(selectedReceipts);
-          break;
+      final bool completed;
+      if (saveToPhone) {
+        completed = await ExportService.saveToPhone(selectedReceipts, format);
+      } else {
+        completed = await _shareReceipts(format, selectedReceipts);
       }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Successfully exported ${selectedReceipts.length} receipts as ${format.toUpperCase()}',
-            ),
-            backgroundColor: Theme.of(context).colorScheme.primary,
-          ),
-        );
+      if (!mounted || !completed) {
+        return;
       }
-    } catch (e) {
+
+      final formatLabel = format == 'excel' ? 'Excel' : format.toUpperCase();
+      final count = selectedReceipts.length;
+      final selection = count == 1 ? '1 receipt' : '$count receipts';
+      final message = saveToPhone
+          ? 'Saved $selection as $formatLabel to your phone'
+          : 'Shared $selection as $formatLabel';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Theme.of(context).colorScheme.primary,
+        ),
+      );
+    } catch (error) {
       if (mounted) {
+        final actionLabel = saveToPhone ? 'Save' : 'Share';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Export failed: $e'),
+            content: Text('$actionLabel failed: $error'),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -335,8 +363,29 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
       if (mounted) {
         setState(() {
           isExporting = false;
+          _activeExportAction = null;
         });
       }
+    }
+  }
+
+  Future<bool> _shareReceipts(
+    String format,
+    List<ReceiptModel> selectedReceipts,
+  ) async {
+    switch (format) {
+      case 'pdf':
+        return ExportService.exportToPDF(selectedReceipts);
+      case 'excel':
+        return ExportService.exportToExcel(selectedReceipts);
+      case 'csv':
+        return ExportService.exportToCSV(selectedReceipts);
+      default:
+        throw ArgumentError.value(
+          format,
+          'format',
+          'Unsupported export format',
+        );
     }
   }
 }
