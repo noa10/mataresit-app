@@ -69,10 +69,7 @@ void main() {
     expect(fakeFilePicker.lastName, startsWith('receipts_export_'));
     expect(fakeFilePicker.lastName, endsWith('.pdf'));
     expect(fakeFilePicker.lastBytes, isNotNull);
-    expect(
-      String.fromCharCodes(fakeFilePicker.lastBytes!.take(4)),
-      '%PDF',
-    );
+    expect(String.fromCharCodes(fakeFilePicker.lastBytes!.take(4)), '%PDF');
   });
 
   test('saveToExcel sends XLSX bytes and filename to saveFile', () async {
@@ -83,10 +80,7 @@ void main() {
     expect(fakeFilePicker.lastName, startsWith('receipts_export_'));
     expect(fakeFilePicker.lastName, endsWith('.xlsx'));
     expect(fakeFilePicker.lastBytes, isNotNull);
-    expect(
-      String.fromCharCodes(fakeFilePicker.lastBytes!.take(2)),
-      'PK',
-    );
+    expect(String.fromCharCodes(fakeFilePicker.lastBytes!.take(2)), 'PK');
   });
 
   test('saveToCSV sends CSV bytes and filename to saveFile', () async {

@@ -138,7 +138,11 @@ class ExportService {
       case 'csv':
         return saveToCSV(receipts);
       default:
-        throw ArgumentError.value(format, 'format', 'Unsupported export format');
+        throw ArgumentError.value(
+          format,
+          'format',
+          'Unsupported export format',
+        );
     }
   }
 
@@ -334,21 +338,14 @@ class ExportService {
     for (int headerIndex = 0; headerIndex < headers.length; headerIndex++) {
       sheet
           .cell(
-            CellIndex.indexByColumnRow(
-              columnIndex: headerIndex,
-              rowIndex: 0,
-            ),
+            CellIndex.indexByColumnRow(columnIndex: headerIndex, rowIndex: 0),
           )
           .value = TextCellValue(
         headers[headerIndex],
       );
     }
 
-    for (
-      int receiptIndex = 0;
-      receiptIndex < receipts.length;
-      receiptIndex++
-    ) {
+    for (int receiptIndex = 0; receiptIndex < receipts.length; receiptIndex++) {
       final receipt = receipts[receiptIndex];
       final row = receiptIndex + 1;
 
@@ -446,10 +443,7 @@ class ExportService {
     return result.status == ShareResultStatus.success;
   }
 
-  static Future<bool> _saveToPhone(
-    Uint8List bytes,
-    String filename,
-  ) async {
+  static Future<bool> _saveToPhone(Uint8List bytes, String filename) async {
     final savedPath = await FilePicker.platform.saveFile(
       bytes: bytes,
       fileName: filename,

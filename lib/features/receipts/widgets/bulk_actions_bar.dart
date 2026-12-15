@@ -199,21 +199,9 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
       onSelected: _handleSaveToPhone,
       enabled: !isExporting,
       itemBuilder: (context) => [
-        _buildFormatMenuItem(
-          'pdf',
-          'Save as PDF',
-          Icons.picture_as_pdf,
-        ),
-        _buildFormatMenuItem(
-          'excel',
-          'Save as Excel',
-          Icons.table_chart,
-        ),
-        _buildFormatMenuItem(
-          'csv',
-          'Save as CSV',
-          Icons.text_snippet,
-        ),
+        _buildFormatMenuItem('pdf', 'Save as PDF', Icons.picture_as_pdf),
+        _buildFormatMenuItem('excel', 'Save as Excel', Icons.table_chart),
+        _buildFormatMenuItem('csv', 'Save as CSV', Icons.text_snippet),
       ],
       child: _buildDropdownTrigger(
         icon: Icons.download_outlined,
@@ -235,12 +223,7 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
         children: [
           Icon(icon, size: 18),
           const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
         ],
       ),
     );
@@ -329,10 +312,7 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
     await _handleExport(format, saveToPhone: true);
   }
 
-  Future<void> _handleExport(
-    String format, {
-    required bool saveToPhone,
-  }) async {
+  Future<void> _handleExport(String format, {required bool saveToPhone}) async {
     setState(() {
       isExporting = true;
       _activeExportAction = saveToPhone ? 'save' : 'share';
@@ -401,7 +381,11 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
       case 'csv':
         return ExportService.exportToCSV(selectedReceipts);
       default:
-        throw ArgumentError.value(format, 'format', 'Unsupported export format');
+        throw ArgumentError.value(
+          format,
+          'format',
+          'Unsupported export format',
+        );
     }
   }
 }

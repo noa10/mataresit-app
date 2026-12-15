@@ -81,11 +81,7 @@ Future<void> pumpBulkActionsBar(WidgetTester tester) async {
           (ref) => FakeReceiptsNotifier(ref, selectedReceiptsState()),
         ),
       ],
-      child: const MaterialApp(
-        home: Scaffold(
-          body: BulkActionsBar(),
-        ),
-      ),
+      child: const MaterialApp(home: Scaffold(body: BulkActionsBar())),
     ),
   );
   await tester.pump();
@@ -136,10 +132,7 @@ void main() {
     expect(fakeFilePicker.saveCallCount, 1);
     expect(fakeFilePicker.lastName, endsWith('.csv'));
     expect(fakeFilePicker.lastBytes, isNotNull);
-    expect(
-      find.text('Saved 1 receipt as CSV to your phone'),
-      findsOneWidget,
-    );
+    expect(find.text('Saved 1 receipt as CSV to your phone'), findsOneWidget);
   });
 
   testWidgets('cancelling save is silent', (tester) async {
