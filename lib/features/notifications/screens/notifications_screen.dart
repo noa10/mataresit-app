@@ -127,7 +127,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           children: [
             Expanded(
               child: Text(
-                '${state.unreadCount} UNREAD  ·  ${state.notifications.length} TOTAL',
+                '${state.totalUnreadCount} UNREAD  ·  ${state.notifications.length} LOADED',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelSmall?.copyWith(
@@ -135,7 +135,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   fontSize: 10,
                   letterSpacing: 0.8,
                   fontWeight: FontWeight.w500,
-                  color: state.unreadCount > 0
+                  color: state.totalUnreadCount > 0
                       ? colors.primary
                       : colors.onSurfaceVariant,
                 ),
@@ -297,7 +297,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ),
                 ),
                 const Spacer(),
-                if (state.unreadCount > 0)
+                if (state.totalUnreadCount > 0)
                   TextButton(
                     onPressed: _handleMarkAllAsRead,
                     style: TextButton.styleFrom(

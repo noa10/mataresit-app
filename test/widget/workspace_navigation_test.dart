@@ -11,10 +11,13 @@ import 'package:mataresit_app/features/auth/providers/auth_provider.dart';
 import 'package:mataresit_app/features/profile/providers/profile_provider.dart';
 import 'package:mataresit_app/features/settings/screens/settings_screen.dart';
 import 'package:mataresit_app/features/subscription/providers/subscription_provider.dart';
+import 'package:mataresit_app/shared/models/notification_model.dart';
 import 'package:mataresit_app/shared/models/subscription_model.dart';
 import 'package:mataresit_app/shared/providers/currency_provider.dart';
 import 'package:mataresit_app/shared/providers/notification_provider.dart';
 import 'package:mataresit_app/shared/providers/theme_provider.dart';
+import 'package:mataresit_app/shared/services/local_notification_service.dart';
+import 'package:mataresit_app/shared/services/notification_service.dart';
 import 'package:mataresit_app/shared/widgets/adaptive_navigation_wrapper.dart';
 import 'package:mataresit_app/shared/widgets/notification_center.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,6 +44,43 @@ class _OfflineSubscription extends SubscriptionNotifier {
   }
 }
 
+class _ColdStartNotifications extends NotificationService {
+  _ColdStartNotifications() : super(recipientId: 'test-account');
+
+  int pageReads = 0;
+  int countReads = 0;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<List<NotificationModel>> fetchNotifications({
+    NotificationFilters? filters,
+    int limit = 50,
+    int offset = 0,
+    bool forceRefresh = false,
+  }) async {
+    pageReads++;
+    return const [];
+  }
+
+  @override
+  Future<int> fetchUnreadCount() async {
+    countReads++;
+    return 1;
+  }
+}
+
+class _LocalNotifications extends Fake implements LocalNotificationService {
+  @override
+  Future<void> initialize() async {}
+}
+
+Finder _settingsBadgeLabel(String label) => find.descendant(
+  of: find.widgetWithText(InkWell, 'Settings'),
+  matching: find.descendant(of: find.byType(Badge), matching: find.text(label)),
+);
+
 GoRoute _destination(String path, String name) => GoRoute(
   path: path,
   builder: (context, state) => Scaffold(body: Text(name)),
@@ -49,6 +89,7 @@ GoRoute _destination(String path, String name) => GoRoute(
 Future<ProviderContainer> _pumpShell(
   WidgetTester tester, {
   int unread = 0,
+  NotificationService? notificationService,
 }) async {
   final router = GoRouter(
     initialLocation: AppRoutes.dashboard,
@@ -102,7 +143,17 @@ Future<ProviderContainer> _pumpShell(
   final container = ProviderContainer(
     overrides: [
       _unread.overrideWith((ref) => unread),
-      unreadNotificationCountProvider.overrideWith((ref) => ref.watch(_unread)),
+      if (notificationService == null)
+        unreadNotificationCountProvider.overrideWith(
+          (ref) => ref.watch(_unread),
+        )
+      else
+        notificationProvider.overrideWith(
+          (ref) => NotificationNotifier(
+            notificationService: notificationService,
+            localNotificationService: _LocalNotifications(),
+          ),
+        ),
       currentUserProvider.overrideWithValue(null),
       profileProvider.overrideWith((ref) => ProfileNotifier()),
       currencyProvider.overrideWith((ref) => CurrencyNotifier()),
@@ -175,19 +226,19 @@ void main() {
 
       container.read(_unread.notifier).state = 1;
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+      expect(_settingsBadgeLabel('1'), findsOneWidget);
 
       container.read(_unread.notifier).state = 100;
       tester.platformDispatcher.textScaleFactorTestValue = 1.8;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
-      final cappedCount = find.text('99+');
+      final cappedCount = _settingsBadgeLabel('99+');
       expect(cappedCount, findsOneWidget);
       expect(tester.getRect(cappedCount).right, lessThanOrEqualTo(320));
 
       tester.view.physicalSize = const Size(680, 350);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(Badge, '99+'), findsOneWidget);
+      expect(_settingsBadgeLabel('99+'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('Receipts'));
@@ -200,6 +251,20 @@ void main() {
       container.read(_unread.notifier).state = 0;
       await tester.pumpAndSettle();
       expect(find.byType(Badge), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a cold start loads the Settings badge without opening Settings',
+    (tester) async {
+      final service = _ColdStartNotifications();
+      await _pumpShell(tester, notificationService: service);
+
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(find.text('Overview content'), findsOneWidget);
+      expect(service.pageReads, 1);
+      expect(service.countReads, 1);
+      expect(_settingsBadgeLabel('1'), findsOneWidget);
     },
   );
 
