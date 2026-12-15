@@ -25,7 +25,6 @@ class ExportService {
       final pdf = pw.Document();
       final now = DateTime.now();
       final dateFormatter = DateFormat('MMMM d, yyyy HH:mm:ss');
-      final currencyFormatter = NumberFormat.currency(symbol: '\$');
 
       // Add title page
       pdf.addPage(
@@ -69,15 +68,13 @@ class ExportService {
                         ),
                       ),
                       pw.SizedBox(height: 10),
-                      _buildSummarySection(receipts, currencyFormatter),
+                      _buildSummarySection(receipts),
                     ],
                   ),
                 ),
 
                 // Receipts table
-                pw.Expanded(
-                  child: _buildReceiptsTable(receipts, currencyFormatter),
-                ),
+                pw.Expanded(child: _buildReceiptsTable(receipts)),
               ],
             );
           },
@@ -136,7 +133,7 @@ class ExportService {
           _formatDate(receipt.transactionDate ?? receipt.createdAt),
           receipt.merchantName ?? 'Unknown Merchant',
           receipt.totalAmount?.toString() ?? '0.00',
-          receipt.currency ?? 'USD',
+          currencyCode(receipt),
           receipt.taxAmount?.toString() ?? '',
           receipt.paymentMethod ?? '',
           receipt.status.name,
@@ -204,7 +201,7 @@ class ExportService {
           _formatDate(receipt.transactionDate ?? receipt.createdAt),
           receipt.merchantName ?? 'Unknown Merchant',
           receipt.totalAmount?.toString() ?? '0.00',
-          receipt.currency ?? 'USD',
+          currencyCode(receipt),
           receipt.taxAmount?.toString() ?? '',
           receipt.paymentMethod ?? '',
           receipt.status.name,
@@ -231,14 +228,29 @@ class ExportService {
 
   // Helper methods
 
-  static pw.Widget _buildSummarySection(
-    List<ReceiptModel> receipts,
-    NumberFormat currencyFormatter,
-  ) {
-    final totalAmount = receipts
-        .where((r) => r.totalAmount != null)
-        .fold<double>(0.0, (sum, r) => sum + r.totalAmount!);
+  static String currencyCode(ReceiptModel receipt) {
+    final code = receipt.currency?.trim().toUpperCase();
+    return code == null || code.isEmpty ? 'MYR' : code;
+  }
 
+  static String formatAmount(String code, double amount) {
+    return NumberFormat.currency(
+      locale: 'en_MY',
+      name: code,
+      symbol: '$code ',
+    ).format(amount);
+  }
+
+  static Map<String, double> totalsByCurrency(List<ReceiptModel> receipts) {
+    final totals = <String, double>{};
+    for (final receipt in receipts) {
+      final code = currencyCode(receipt);
+      totals[code] = (totals[code] ?? 0) + (receipt.totalAmount ?? 0);
+    }
+    return totals;
+  }
+
+  static pw.Widget _buildSummarySection(List<ReceiptModel> receipts) {
     final statusCounts = <String, int>{};
     final categoryCounts = <String, int>{};
 
@@ -253,7 +265,8 @@ class ExportService {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        pw.Text('Total Amount: ${currencyFormatter.format(totalAmount)}'),
+        for (final total in totalsByCurrency(receipts).entries)
+          pw.Text('Total Amount: ${formatAmount(total.key, total.value)}'),
         pw.SizedBox(height: 10),
         pw.Text('Status Breakdown:'),
         ...statusCounts.entries.map((e) => pw.Text('  ${e.key}: ${e.value}')),
@@ -266,10 +279,7 @@ class ExportService {
     );
   }
 
-  static pw.Widget _buildReceiptsTable(
-    List<ReceiptModel> receipts,
-    NumberFormat currencyFormatter,
-  ) {
+  static pw.Widget _buildReceiptsTable(List<ReceiptModel> receipts) {
     return pw.TableHelper.fromTextArray(
       context: null,
       data: [
@@ -278,7 +288,7 @@ class ExportService {
           (receipt) => [
             _formatDate(receipt.transactionDate ?? receipt.createdAt),
             receipt.merchantName ?? 'Unknown',
-            currencyFormatter.format(receipt.totalAmount ?? 0),
+            formatAmount(currencyCode(receipt), receipt.totalAmount ?? 0),
             receipt.paymentMethod ?? '',
             receipt.status.name,
             receipt.category ?? '',
@@ -309,14 +319,20 @@ class ExportService {
     sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: 2)).value =
         IntCellValue(receipts.length);
 
-    final totalAmount = receipts
-        .where((r) => r.totalAmount != null)
-        .fold<double>(0.0, (sum, r) => sum + r.totalAmount!);
-
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 3)).value =
-        TextCellValue('Total Amount');
-    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: 3)).value =
-        DoubleCellValue(totalAmount);
+    var row = 3;
+    for (final total in totalsByCurrency(receipts).entries) {
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: row))
+          .value = TextCellValue(
+        'Total Amount (${total.key})',
+      );
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: row))
+          .value = DoubleCellValue(
+        total.value,
+      );
+      row++;
+    }
   }
 
   static Future<void> _savePDF(pw.Document pdf, String filename) async {
