@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -18,7 +17,10 @@ class ExportService {
   static const String _appName = 'Mataresit';
 
   /// Export receipts to PDF format
-  static Future<bool> exportToPDF(List<ReceiptModel> receipts) async {
+  static Future<bool> exportToPDF(
+    List<ReceiptModel> receipts, {
+    Rect? sharePositionOrigin,
+  }) async {
     if (receipts.isEmpty) {
       throw Exception('No receipts to export');
     }
@@ -29,6 +31,7 @@ class ExportService {
         bytes,
         'receipts_export_${_getTimestamp()}.pdf',
         'application/pdf',
+        sharePositionOrigin: sharePositionOrigin,
       );
     } catch (error) {
       AppLogger.error('PDF export failed: $error');
@@ -54,7 +57,10 @@ class ExportService {
   }
 
   /// Export receipts to Excel format
-  static Future<bool> exportToExcel(List<ReceiptModel> receipts) async {
+  static Future<bool> exportToExcel(
+    List<ReceiptModel> receipts, {
+    Rect? sharePositionOrigin,
+  }) async {
     if (receipts.isEmpty) {
       throw Exception('No receipts to export');
     }
@@ -65,6 +71,7 @@ class ExportService {
         bytes,
         'receipts_export_${_getTimestamp()}.xlsx',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        sharePositionOrigin: sharePositionOrigin,
       );
     } catch (error) {
       AppLogger.error('Excel export failed: $error');
@@ -90,7 +97,10 @@ class ExportService {
   }
 
   /// Export receipts to CSV format
-  static Future<bool> exportToCSV(List<ReceiptModel> receipts) async {
+  static Future<bool> exportToCSV(
+    List<ReceiptModel> receipts, {
+    Rect? sharePositionOrigin,
+  }) async {
     if (receipts.isEmpty) {
       throw Exception('No receipts to export');
     }
@@ -101,6 +111,7 @@ class ExportService {
         bytes,
         'receipts_export_${_getTimestamp()}.csv',
         'text/csv',
+        sharePositionOrigin: sharePositionOrigin,
       );
     } catch (error) {
       AppLogger.error('CSV export failed: $error');
@@ -430,15 +441,18 @@ class ExportService {
   static Future<bool> _shareFile(
     Uint8List bytes,
     String filename,
-    String mimeType,
-  ) async {
+    String mimeType, {
+    Rect? sharePositionOrigin,
+  }) async {
     final directory = await getApplicationDocumentsDirectory();
     final file = File('${directory.path}/$filename');
     await file.writeAsBytes(bytes);
 
-    final result = await Share.shareXFiles([
-      XFile(file.path, mimeType: mimeType),
-    ], text: 'Receipt export from $_appName');
+    final result = await Share.shareXFiles(
+      [XFile(file.path, mimeType: mimeType)],
+      text: 'Receipt export from $_appName',
+      sharePositionOrigin: sharePositionOrigin,
+    );
 
     return result.status == ShareResultStatus.success;
   }
