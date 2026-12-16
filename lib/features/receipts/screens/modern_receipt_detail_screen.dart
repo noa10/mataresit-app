@@ -13,6 +13,7 @@ import '../../../shared/utils/confidence_utils.dart';
 import '../../../shared/utils/currency_utils.dart';
 import '../../../shared/widgets/category_display.dart';
 import '../../../shared/widgets/enhanced_image_viewer.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../categories/providers/categories_provider.dart';
 import '../../claims/widgets/claim_from_receipt_dialog.dart';
 import '../../teams/providers/teams_provider.dart';
@@ -20,6 +21,7 @@ import '../providers/receipts_provider.dart';
 import '../services/embedding_service.dart';
 import '../services/receipt_service.dart';
 import '../widgets/basic_line_items_widget.dart';
+import '../widgets/receipt_history_panel.dart';
 
 class ModernReceiptDetailScreen extends ConsumerStatefulWidget {
   final String receiptId;
@@ -249,6 +251,7 @@ class _ModernReceiptDetailScreenState
       // Refresh the receipt data from database to show updated values
       ref.invalidate(receiptProvider(widget.receiptId));
       ref.invalidate(refreshReceiptProvider(widget.receiptId));
+      ref.invalidate(receiptHistoryProvider);
 
       // Force refresh to get the latest data
       final refreshed = await ref.read(
@@ -325,6 +328,7 @@ class _ModernReceiptDetailScreenState
 
       ref.invalidate(receiptProvider(widget.receiptId));
       ref.invalidate(refreshReceiptProvider(widget.receiptId));
+      ref.invalidate(receiptHistoryProvider);
       await ref.read(refreshReceiptProvider(widget.receiptId).future);
 
       if (!mounted) return;
@@ -580,6 +584,15 @@ class _ModernReceiptDetailScreenState
         _editedLineItems ??
         List<LineItemModel>.from(receipt.lineItems ?? const []);
     final hasConfidence = _hasConfidence(receipt);
+    final teamId = receipt.teamId;
+    final activeTeamId = ref.watch(
+      currentTeamModelProvider.select((team) => team?.id),
+    );
+    final userId = ref.watch(currentUserProvider.select((user) => user?.id));
+    final historyScope =
+        teamId != null && teamId == activeTeamId && userId != null
+        ? (receiptId: receipt.id, teamId: teamId, userId: userId)
+        : null;
 
     return Scaffold(
       body: SafeArea(
@@ -614,6 +627,13 @@ class _ModernReceiptDetailScreenState
                     const SizedBox(height: 12),
                     _buildMetadataPanel(receipt, theme),
                     if (!_isEditing) ...[
+                      if (historyScope != null) ...[
+                        const SizedBox(height: 12),
+                        ReceiptHistoryPanel(
+                          key: ValueKey(historyScope),
+                          scope: historyScope,
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       _buildReviewPanel(receipt, theme),
                       const SizedBox(height: 12),

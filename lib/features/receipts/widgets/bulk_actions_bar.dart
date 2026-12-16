@@ -20,6 +20,7 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
   String? selectedCategoryId;
   bool isExporting = false;
   String? _activeExportAction;
+  final _shareTriggerKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -178,6 +179,7 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
   Widget _buildShareDropdown() {
     final isActive = isExporting && _activeExportAction == 'share';
     return PopupMenuButton<String>(
+      key: _shareTriggerKey,
       onSelected: _handleShare,
       enabled: !isExporting,
       itemBuilder: (context) => [
@@ -305,14 +307,38 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
   }
 
   void _handleShare(String format) async {
-    await _handleExport(format, saveToPhone: false);
+    final render = _shareTriggerKey.currentContext?.findRenderObject();
+    final origin = render is RenderBox && render.attached && render.hasSize
+        ? render.localToGlobal(Offset.zero) & render.size
+        : null;
+    if (origin == null || !origin.isFinite || origin.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not open sharing. Reopen the menu and try again.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    await _handleExport(
+      format,
+      saveToPhone: false,
+      sharePositionOrigin: origin,
+    );
   }
 
   void _handleSaveToPhone(String format) async {
     await _handleExport(format, saveToPhone: true);
   }
 
-  Future<void> _handleExport(String format, {required bool saveToPhone}) async {
+  Future<void> _handleExport(
+    String format, {
+    required bool saveToPhone,
+    Rect? sharePositionOrigin,
+  }) async {
     setState(() {
       isExporting = true;
       _activeExportAction = saveToPhone ? 'save' : 'share';
@@ -330,7 +356,11 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
       if (saveToPhone) {
         completed = await ExportService.saveToPhone(selectedReceipts, format);
       } else {
-        completed = await _shareReceipts(format, selectedReceipts);
+        completed = await _shareReceipts(
+          format,
+          selectedReceipts,
+          sharePositionOrigin: sharePositionOrigin,
+        );
       }
 
       if (!mounted || !completed) {
@@ -371,15 +401,25 @@ class _BulkActionsBarState extends ConsumerState<BulkActionsBar> {
 
   Future<bool> _shareReceipts(
     String format,
-    List<ReceiptModel> selectedReceipts,
-  ) async {
+    List<ReceiptModel> selectedReceipts, {
+    Rect? sharePositionOrigin,
+  }) async {
     switch (format) {
       case 'pdf':
-        return ExportService.exportToPDF(selectedReceipts);
+        return ExportService.exportToPDF(
+          selectedReceipts,
+          sharePositionOrigin: sharePositionOrigin,
+        );
       case 'excel':
-        return ExportService.exportToExcel(selectedReceipts);
+        return ExportService.exportToExcel(
+          selectedReceipts,
+          sharePositionOrigin: sharePositionOrigin,
+        );
       case 'csv':
-        return ExportService.exportToCSV(selectedReceipts);
+        return ExportService.exportToCSV(
+          selectedReceipts,
+          sharePositionOrigin: sharePositionOrigin,
+        );
       default:
         throw ArgumentError.value(
           format,
