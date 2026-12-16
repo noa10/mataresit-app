@@ -7,9 +7,22 @@ import '../models/notification_model.dart';
 /// Comprehensive notification service with Supabase integration
 /// Handles CRUD operations, real-time subscriptions, and connection management
 class NotificationService {
-  static final NotificationService _instance = NotificationService._internal();
-  factory NotificationService() => _instance;
-  NotificationService._internal();
+  NotificationService({required String? recipientId, SupabaseClient? client})
+    : _recipientId = recipientId,
+      _clientOverride = client;
+
+  final String? _recipientId;
+  final SupabaseClient? _clientOverride;
+  SupabaseClient get _client => _clientOverride ?? SupabaseService.client;
+  bool get hasRecipient => _recipientId != null;
+
+  String get _requiredRecipientId {
+    final id = _recipientId;
+    if (id == null || _client.auth.currentUser?.id != id) {
+      throw StateError('Notification session is no longer active');
+    }
+    return id;
+  }
 
   // Real-time subscription management
   final Map<String, RealtimeChannel> _activeChannels = {};
@@ -19,10 +32,14 @@ class NotificationService {
       StreamController<NotificationModel>.broadcast();
   final StreamController<String> _connectionStatusController =
       StreamController<String>.broadcast();
+  final StreamController<void> _notificationChangesController =
+      StreamController<void>.broadcast();
 
   // Connection state
   String _connectionStatus = 'disconnected';
   int _reconnectAttempts = 0;
+  Timer? _reconnectTimer;
+  bool _disposed = false;
   static const int _maxReconnectAttempts = 5;
   static const int _reconnectDelay = 1000; // milliseconds
 
@@ -43,6 +60,9 @@ class NotificationService {
   /// Get connection status stream
   Stream<String> get connectionStatusStream =>
       _connectionStatusController.stream;
+
+  /// Realtime mutations, including rows not present in the local page.
+  Stream<void> get notificationChanges => _notificationChangesController.stream;
 
   /// Get current connection status
   String get connectionStatus => _connectionStatus;
@@ -66,6 +86,15 @@ class NotificationService {
     }
   }
 
+  /// Count the account's unread rows without loading notification bodies.
+  Future<int> fetchUnreadCount() async {
+    return await _client
+        .from('notifications')
+        .count(CountOption.exact)
+        .eq('recipient_id', _requiredRecipientId)
+        .isFilter('read_at', null);
+  }
+
   /// Fetch notifications with optional filters
   Future<List<NotificationModel>> fetchNotifications({
     NotificationFilters? filters,
@@ -82,12 +111,8 @@ class NotificationService {
 
       AppLogger.info('Fetching notifications from server');
 
-      final supabase = SupabaseService.client;
-      final userId = supabase.auth.currentUser?.id;
-
-      if (userId == null) {
-        throw Exception('User not authenticated');
-      }
+      final supabase = _client;
+      final userId = _requiredRecipientId;
 
       // Build query
       // For now, use a simple query without complex filtering to get it working
@@ -127,7 +152,7 @@ class NotificationService {
       }
 
       // Emit to stream
-      _notificationsController.add(notifications);
+      if (!_disposed) _notificationsController.add(notifications);
 
       AppLogger.info('Fetched ${notifications.length} notifications');
       return notifications;
@@ -150,12 +175,8 @@ class NotificationService {
 
       AppLogger.info('Fetching notification statistics');
 
-      final supabase = SupabaseService.client;
-      final userId = supabase.auth.currentUser?.id;
-
-      if (userId == null) {
-        throw Exception('User not authenticated');
-      }
+      final supabase = _client;
+      final userId = _requiredRecipientId;
 
       // Use RPC function for efficient stats calculation
       final response = await supabase.rpc(
@@ -179,10 +200,11 @@ class NotificationService {
     try {
       AppLogger.info('Marking notification as read: $notificationId');
 
-      final supabase = SupabaseService.client;
+      final supabase = _client;
       await supabase
           .from('notifications')
           .update({'read_at': DateTime.now().toIso8601String()})
+          .eq('recipient_id', _requiredRecipientId)
           .eq('id', notificationId);
 
       // Update cache
@@ -202,12 +224,8 @@ class NotificationService {
     try {
       AppLogger.info('Marking all notifications as read');
 
-      final supabase = SupabaseService.client;
-      final userId = supabase.auth.currentUser?.id;
-
-      if (userId == null) {
-        throw Exception('User not authenticated');
-      }
+      final supabase = _client;
+      final userId = _requiredRecipientId;
 
       var query = supabase
           .from('notifications')
@@ -232,7 +250,7 @@ class NotificationService {
       }).toList();
 
       // Emit updated notifications
-      _notificationsController.add(_cachedNotifications);
+      _emitCachedNotifications();
 
       AppLogger.info('All notifications marked as read');
     } catch (e, stackTrace) {
@@ -250,10 +268,11 @@ class NotificationService {
     try {
       AppLogger.info('Archiving notification: $notificationId');
 
-      final supabase = SupabaseService.client;
+      final supabase = _client;
       await supabase
           .from('notifications')
           .update({'archived_at': DateTime.now().toIso8601String()})
+          .eq('recipient_id', _requiredRecipientId)
           .eq('id', notificationId);
 
       // Update cache
@@ -273,12 +292,15 @@ class NotificationService {
     try {
       AppLogger.info('Deleting notification: $notificationId');
 
-      final supabase = SupabaseService.client;
-      await supabase.from('notifications').delete().eq('id', notificationId);
+      await _client
+          .from('notifications')
+          .delete()
+          .eq('recipient_id', _requiredRecipientId)
+          .eq('id', notificationId);
 
       // Remove from cache
       _cachedNotifications.removeWhere((n) => n.id == notificationId);
-      _notificationsController.add(_cachedNotifications);
+      _emitCachedNotifications();
 
       AppLogger.info('Notification deleted');
     } catch (e, stackTrace) {
@@ -304,7 +326,7 @@ class NotificationService {
     try {
       AppLogger.info('Creating notification: $title');
 
-      final supabase = SupabaseService.client;
+      final supabase = _client;
       final response = await supabase
           .from('notifications')
           .insert({
@@ -334,19 +356,14 @@ class NotificationService {
 
   /// Setup real-time subscription for notifications
   Future<void> _setupRealtimeSubscription() async {
+    if (_disposed || !hasRecipient) return;
     try {
-      final supabase = SupabaseService.client;
-      final userId = supabase.auth.currentUser?.id;
-
-      if (userId == null) {
-        AppLogger.warning(
-          'Cannot setup real-time subscription: user not authenticated',
-        );
-        return;
-      }
+      final supabase = _client;
+      final userId = _requiredRecipientId;
 
       // Clean up existing subscriptions
       await _cleanupSubscriptions();
+      if (_disposed) return;
 
       AppLogger.info(
         'Setting up real-time notification subscription for user: $userId',
@@ -394,12 +411,14 @@ class NotificationService {
         callback: _handleNotificationDelete,
       );
 
-      // Subscribe to the channel
+      // Ignore status callbacks from channels being replaced or disposed.
+      _activeChannels[channelName] = channel;
       channel.subscribe((status, error) {
-        _handleSubscriptionStatus(channelName, status, error);
+        if (!_disposed && identical(_activeChannels[channelName], channel)) {
+          _handleSubscriptionStatus(channelName, status, error);
+        }
       });
 
-      _activeChannels[channelName] = channel;
       AppLogger.info('Real-time notification subscription established');
     } catch (e, stackTrace) {
       AppLogger.error('Failed to setup real-time subscription', e, stackTrace);
@@ -410,6 +429,8 @@ class NotificationService {
 
   /// Handle new notification from real-time subscription
   void _handleNewNotification(PostgresChangePayload payload) {
+    if (_disposed) return;
+    _notificationChangesController.add(null);
     try {
       AppLogger.debug('Received new notification via real-time');
       final notification = _parseNotificationFromJson(payload.newRecord);
@@ -419,7 +440,7 @@ class NotificationService {
 
       // Emit to streams
       _newNotificationController.add(notification);
-      _notificationsController.add(_cachedNotifications);
+      _emitCachedNotifications();
 
       AppLogger.info('New notification processed: ${notification.title}');
     } catch (e, stackTrace) {
@@ -429,6 +450,8 @@ class NotificationService {
 
   /// Handle notification update from real-time subscription
   void _handleNotificationUpdate(PostgresChangePayload payload) {
+    if (_disposed) return;
+    _notificationChangesController.add(null);
     try {
       AppLogger.debug('Received notification update via real-time');
       final updatedNotification = _parseNotificationFromJson(payload.newRecord);
@@ -439,7 +462,7 @@ class NotificationService {
       );
       if (index != -1) {
         _cachedNotifications[index] = updatedNotification;
-        _notificationsController.add(_cachedNotifications);
+        _emitCachedNotifications();
       }
 
       AppLogger.debug('Notification updated: ${updatedNotification.id}');
@@ -450,13 +473,15 @@ class NotificationService {
 
   /// Handle notification deletion from real-time subscription
   void _handleNotificationDelete(PostgresChangePayload payload) {
+    if (_disposed) return;
+    _notificationChangesController.add(null);
     try {
       AppLogger.debug('Received notification deletion via real-time');
       final deletedId = payload.oldRecord['id'] as String;
 
       // Remove from cache
       _cachedNotifications.removeWhere((n) => n.id == deletedId);
-      _notificationsController.add(_cachedNotifications);
+      _emitCachedNotifications();
 
       AppLogger.debug('Notification deleted: $deletedId');
     } catch (e, stackTrace) {
@@ -474,6 +499,7 @@ class NotificationService {
 
     switch (status) {
       case RealtimeSubscribeStatus.subscribed:
+        _reconnectTimer?.cancel();
         _updateConnectionStatus('connected');
         _reconnectAttempts = 0;
         break;
@@ -500,6 +526,7 @@ class NotificationService {
 
   /// Schedule reconnection attempt
   void _scheduleReconnect() {
+    if (_disposed || (_reconnectTimer?.isActive ?? false)) return;
     if (_reconnectAttempts >= _maxReconnectAttempts) {
       AppLogger.warning('Max reconnection attempts reached');
       return;
@@ -512,7 +539,7 @@ class NotificationService {
       'Scheduling reconnection attempt $_reconnectAttempts in ${delay}ms',
     );
 
-    Timer(Duration(milliseconds: delay), () {
+    _reconnectTimer = Timer(Duration(milliseconds: delay), () {
       _updateConnectionStatus('reconnecting');
       _setupRealtimeSubscription();
     });
@@ -521,6 +548,7 @@ class NotificationService {
   /// Reconnect to real-time subscriptions
   Future<void> reconnect() async {
     AppLogger.info('Manual reconnection requested');
+    _reconnectTimer?.cancel();
     _reconnectAttempts = 0;
     await _setupRealtimeSubscription();
   }
@@ -533,11 +561,12 @@ class NotificationService {
 
   /// Clean up existing subscriptions
   Future<void> _cleanupSubscriptions() async {
+    final channels = _activeChannels.values.toList();
+    _activeChannels.clear();
     try {
-      for (final channel in _activeChannels.values) {
-        await SupabaseService.unsubscribe(channel);
+      for (final channel in channels) {
+        await _client.removeChannel(channel);
       }
-      _activeChannels.clear();
       AppLogger.debug('Cleaned up existing subscriptions');
     } catch (e, stackTrace) {
       AppLogger.error('Failed to cleanup subscriptions', e, stackTrace);
@@ -597,7 +626,13 @@ class NotificationService {
     );
     if (index != -1) {
       _cachedNotifications[index] = updater(_cachedNotifications[index]);
-      _notificationsController.add(_cachedNotifications);
+      _emitCachedNotifications();
+    }
+  }
+
+  void _emitCachedNotifications() {
+    if (!_disposed) {
+      _notificationsController.add(List.unmodifiable(_cachedNotifications));
     }
   }
 
@@ -737,9 +772,12 @@ class NotificationService {
 
   /// Dispose resources
   void dispose() {
-    _cleanupSubscriptions();
-    _notificationsController.close();
-    _newNotificationController.close();
-    _connectionStatusController.close();
+    _disposed = true;
+    _reconnectTimer?.cancel();
+    unawaited(_cleanupSubscriptions());
+    unawaited(_notificationsController.close());
+    unawaited(_newNotificationController.close());
+    unawaited(_connectionStatusController.close());
+    unawaited(_notificationChangesController.close());
   }
 }

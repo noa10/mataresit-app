@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import '../services/notification_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/notification_provider.dart';
 
 /// Notification status indicator widget
 /// Shows the connection status of the notification service
-class NotificationStatusIndicator extends StatefulWidget {
+class NotificationStatusIndicator extends ConsumerWidget {
   final bool showBadge;
   final Size size;
   final VoidCallback? onTap;
@@ -16,45 +18,36 @@ class NotificationStatusIndicator extends StatefulWidget {
   });
 
   @override
-  State<NotificationStatusIndicator> createState() =>
-      _NotificationStatusIndicatorState();
-}
-
-class _NotificationStatusIndicatorState
-    extends State<NotificationStatusIndicator> {
-  final NotificationService _notificationService = NotificationService();
-  String _connectionStatus = 'disconnected';
-
-  @override
-  void initState() {
-    super.initState();
-    _initializeStatusListener();
-  }
-
-  void _initializeStatusListener() {
-    _notificationService.connectionStatusStream.listen((status) {
-      if (mounted) {
-        setState(() => _connectionStatus = status);
-      }
-    });
-
-    // Get initial status
-    _connectionStatus = _notificationService.connectionStatus;
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(notificationConnectionStatusProvider);
+    final connected = status == 'connected';
+    final reconnecting = status == 'reconnecting';
+    final color = connected
+        ? Colors.green
+        : reconnecting
+        ? Colors.orange
+        : Colors.red;
     return GestureDetector(
-      onTap: widget.onTap ?? _handleTap,
+      onTap:
+          onTap ??
+          () => Navigator.of(context).pushNamed('/settings/notifications'),
       child: Tooltip(
-        message: _getTooltipMessage(),
+        message: connected
+            ? 'Notifications connected'
+            : reconnecting
+            ? 'Reconnecting to notifications...'
+            : 'Notifications disconnected',
         child: SizedBox(
-          width: widget.size.width,
-          height: widget.size.height,
+          width: size.width,
+          height: size.height,
           child: Stack(
             children: [
-              Icon(_getIcon(), color: _getColor(), size: widget.size.width),
-              if (widget.showBadge && _shouldShowBadge())
+              Icon(
+                connected ? Icons.wifi : Icons.wifi_off,
+                color: color,
+                size: size.width,
+              ),
+              if (showBadge && !connected)
                 Positioned(
                   right: 0,
                   top: 0,
@@ -62,7 +55,7 @@ class _NotificationStatusIndicatorState
                     width: 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: _getBadgeColor(),
+                      color: color,
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(
                         color: Theme.of(context).scaffoldBackgroundColor,
@@ -76,59 +69,6 @@ class _NotificationStatusIndicatorState
         ),
       ),
     );
-  }
-
-  IconData _getIcon() {
-    switch (_connectionStatus) {
-      case 'connected':
-        return Icons.wifi;
-      case 'reconnecting':
-        return Icons.wifi_off;
-      default:
-        return Icons.wifi_off;
-    }
-  }
-
-  Color _getColor() {
-    switch (_connectionStatus) {
-      case 'connected':
-        return Colors.green;
-      case 'reconnecting':
-        return Colors.orange;
-      default:
-        return Colors.red;
-    }
-  }
-
-  Color _getBadgeColor() {
-    switch (_connectionStatus) {
-      case 'connected':
-        return Colors.green;
-      case 'reconnecting':
-        return Colors.orange;
-      default:
-        return Colors.red;
-    }
-  }
-
-  bool _shouldShowBadge() {
-    return _connectionStatus != 'connected';
-  }
-
-  String _getTooltipMessage() {
-    switch (_connectionStatus) {
-      case 'connected':
-        return 'Notifications connected';
-      case 'reconnecting':
-        return 'Reconnecting to notifications...';
-      default:
-        return 'Notifications disconnected';
-    }
-  }
-
-  void _handleTap() {
-    // Navigate to notification settings
-    Navigator.of(context).pushNamed('/settings/notifications');
   }
 }
 
